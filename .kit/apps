@@ -1,0 +1,84 @@
+#!/bin/bash
+# apps — pilote toutes les apps de ce dossier (build, tests, icône, DMG, certificat, projet Xcode).
+set -euo pipefail
+
+# Lancé depuis une app (Warp Claude Agents) le PATH est minimal : xcodegen, brew et ~/.local/bin doivent rester trouvables
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+
+KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Dossier qui contient les apps : le parent du kit, ou le dossier courant pour un kit embarqué (.kit).
+if [ "$(basename "$KIT_DIR")" = ".kit" ]; then APPS_DIR="$(dirname "$KIT_DIR")"; else APPS_DIR="$(dirname "$KIT_DIR")"; fi
+export KIT_DIR APPS_DIR
+
+for lib in common ios build test icon dmg cert xcode vendor backup secrets; do
+    if [ -f "$KIT_DIR/lib/$lib.sh" ]; then . "$KIT_DIR/lib/$lib.sh"; fi   # un kit embarqué (.kit) n'a pas tout
+done
+
+usage() {
+    cat <<USAGE
+apps — pilote les apps de $APPS_DIR
+
+  apps list                        liste les apps (version, état git, dernier DMG) et les outils (dossiers avec README.md)
+  apps build  [app|--all]          compile et emballe build/<Nom>.app (signature locale stable)
+  apps test   [app|--all]          lance les tests
+  apps icon   [app]                régénère Resources/<Nom>.icns depuis design/make-icon.swift
+  apps dmg    [app] [--no-notarize]   app signée Developer ID, notarisée, DMG avec documentation
+  apps cert   [app]                crée le certificat de signature local « <Nom> Local » s'il manque
+  apps xcode  [app] [--workspace] [--check]
+                                   régénère <Nom>.xcodeproj (XcodeGen), le workspace si besoin ; --check = build + tests xcodebuild
+
+« app » = dossier, nom du dossier ou nom de l'app ; omis, le dossier courant doit contenir app.env.
+USAGE
+}
+
+run_in_app() {  # $1 = fonction, $2 = argument d'app éventuel
+    local fn="$1" dir
+    dir="$(resolve_app "${2:-}")"
+    ( load_app "$dir"; "$fn" )
+}
+
+run_all() {  # $1 = fonction
+    local fn="$1" found=0 d
+    for d in "$APPS_DIR"/*/; do
+        [ -f "$d/app.env" ] || continue
+        found=1
+        echo "== $(basename "$d")"
+        ( load_app "$(cd "$d" && pwd)"; "$fn" )
+    done
+    [ "$found" = 1 ] || die "aucune app (dossier contenant app.env) dans $APPS_DIR"
+}
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+all=0; app_arg=""
+for a in "$@"; do
+    case "$a" in
+        --all) all=1 ;;
+        --no-notarize) export SKIP_NOTARIZE=1 ;;
+        --workspace) export XCODE_WORKSPACE=1 ;;
+        --check) export XCODE_CHECK=1 ;;
+        --apply) [ "$cmd" = publish ] || [ "$cmd" = release ] && export PUBLISH_APPLY=1 ;;
+        --into) ;;  # lu par « new »
+        -*) [ "$cmd" = new ] || [ "$cmd" = project ] || [ "$cmd" = annuaire ] || [ "$cmd" = backup ] || [ "$cmd" = secrets ] || die "option inconnue : $a" ;;
+        *) [ "$cmd" = new ] || [ "$cmd" = project ] || [ "$cmd" = annuaire ] || app_arg="$a" ;;
+    esac
+done
+
+case "$cmd" in
+    list) cmd_list ;;
+    new) . "$KIT_DIR/lib/new.sh"; cmd_new "$@" ;;
+    project) . "$KIT_DIR/lib/project.sh"; cmd_project "$@" ;;
+    xcodeproj) . "$KIT_DIR/lib/project.sh"; cmd_xcodeproj "$app_arg" ;;
+    annuaire) . "$KIT_DIR/lib/project.sh"; cmd_annuaire "$@" ;;
+    tool) . "$KIT_DIR/lib/tool.sh"; cmd_tool "$app_arg" ;;
+    backup) cmd_backup "$@" ;;
+    secrets) cmd_secrets "$@" ;;
+    guard) cmd_guard ;;
+    doctor) . "$KIT_DIR/lib/doctor.sh"; cmd_doctor ;;
+    build|test)
+        if [ "$all" = 1 ]; then run_all "cmd_$cmd"; else run_in_app "cmd_$cmd" "$app_arg"; fi ;;
+    publish|release) export PUBLISH_APPLY="${PUBLISH_APPLY:-0}"; . "$KIT_DIR/lib/publish.sh"; run_in_app "cmd_$cmd" "$app_arg" ;;
+    icon|dmg|cert|xcode|vendor) run_in_app "cmd_$cmd" "$app_arg" ;;
+    help|-h|--help) usage ;;
+    *) usage; exit 1 ;;
+esac

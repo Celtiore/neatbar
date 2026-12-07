@@ -1,0 +1,54 @@
+# Configuration XcodeGen : `./.kit/apps xcode .` régénère NeatBar.xcodeproj.
+# Le Swift Package (Package.swift) reste la voie de build en ligne de commande (kit : ./.kit/apps).
+name: NeatBar
+options:
+  bundleIdPrefix: com.celtiore
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Manual
+  configs:
+    # Signature « pour cette machine » : remplacer par votre certificat pour distribuer.
+    Debug:
+      CODE_SIGN_IDENTITY: "-"
+      ENABLE_HARDENED_RUNTIME: NO
+    Release:
+      CODE_SIGN_IDENTITY: "-"
+      ENABLE_HARDENED_RUNTIME: YES
+targets:
+  NeatBar:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/NeatBar
+      - path: Resources/NeatBar.icns
+        buildPhase: resources
+    settings:
+      base:
+        INFOPLIST_FILE: Resources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.celtiore.neatbar
+        PRODUCT_NAME: NeatBar
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+    scheme:
+      testTargets:
+        - NeatBarTests
+  NeatBarTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/NeatBarTests
+    dependencies:
+      - target: NeatBar
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.celtiore.neatbar.tests
+        # XCTest de cet Xcode exige macOS 14 ; l'app vise aussi macOS 14.
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        CODE_SIGN_IDENTITY: "-"
